@@ -1,5 +1,5 @@
-// Dengue Forecasting API — http://localhost:8000
-const API_BASE = "http://localhost:8000";
+// Dengue Forecasting API — https://github.com/SIPSA-PFC/sipsa_backend
+const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 

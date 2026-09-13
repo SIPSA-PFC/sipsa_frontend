@@ -1,36 +1,40 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# SIPSA — Sistema de Previsão e Sazonalidade de Arboviroses
 
-## Getting Started
+Dashboard em Next.js para visualização e previsão de casos de dengue em Natal/RN, com mapa por bairro, séries históricas (casos e ovitrampas) e previsões via modelo LSTM.
 
-First, run the development server:
+## Pré-requisitos
+
+- Node.js 20+
+- Uma instância do [backend SIPSA](#api-backend) rodando (padrão: `http://localhost:8000`)
+
+## Rodando o projeto
 
 ```bash
+npm install
+cp .env.example .env.local   # ajuste NEXT_PUBLIC_API_URL se necessário
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Abra [http://localhost:3000](http://localhost:3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## API (backend)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+O frontend consome a [API SIPSA](https://github.com/SIPSA-PFC/sipsa_backend) (casos, ovitrampas e previsões) através do cliente em `app/lib/api.ts`. A URL vem da variável de ambiente `NEXT_PUBLIC_API_URL` (veja `.env.example`), com fallback para `http://localhost:8000` em desenvolvimento.
 
-## Learn More
+Endpoints usados: `/casos/{bairro}`, `/ovitrampas/{bairro}`, `/predicao/{bairro}`.
 
-To learn more about Next.js, take a look at the following resources:
+## Scripts
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Comando | Descrição |
+|---|---|
+| `npm run dev` | ambiente de desenvolvimento |
+| `npm run build` | build de produção |
+| `npm run start` | roda o build de produção |
+| `npm run lint` | lint (ESLint) |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Estrutura
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `app/dashboard` — visão geral com mapa e séries por bairro
+- `app/relatorios` — relatórios
+- `app/lib/api.ts` — cliente da API externa e lista de bairros de Natal
+- `app/mock` — dados mockados usados antes da integração com a API real
