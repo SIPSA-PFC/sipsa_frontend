@@ -1,25 +1,32 @@
 "use client";
 
+import { useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
+import { login } from "../lib/api";
 
 export default function LoginForm() {
   const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  const onSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
-    const data = {
-      username: formData.get("username") as string,
-      password: formData.get("password") as string,
-    };
-    console.log(data);
-    router.push("/dashboard");
+    setError(null);
+    setSubmitting(true);
+    try {
+      await login(String(formData.get("username") ?? ""), String(formData.get("password") ?? ""));
+      router.push("/dashboard");
+    } catch (e) {
+      setError(e instanceof TypeError ? "Não foi possível conectar à API." : (e as Error).message);
+      setSubmitting(false);
+    }
   };
 
   return (
     <div className="flex flex-col items-center justify-center w-full h-full p-8">
-      <Image src="/login/logo.png" alt="SISPA Logo" width={150} height={50} />
+      <Image src="/login/logo.png" alt="SIPSA Logo" width={150} height={50} />
       <h2 className="text-xl text-gray-500 mt-4 font-medium">Tecnologia a serviço da vida</h2>
       <form className="w-full max-w-sm mt-8" onSubmit={onSubmit}>
         <div className="mb-4">
@@ -31,6 +38,8 @@ export default function LoginForm() {
             id="username"
             type="text"
             name="username"
+            autoComplete="username"
+            required
           />
         </div>
         <div className="mb-6">
@@ -42,22 +51,24 @@ export default function LoginForm() {
             id="password"
             type="password"
             name="password"
+            autoComplete="current-password"
+            required
           />
-          <a href="#" className="text-sm text-gray-500 hover:text-blue-500">
-            Esqueci minha senha
-          </a>
+          {/* Contas são criadas e redefinidas pelo administrador (python -m src.cli no backend). */}
+          <p className="text-xs text-gray-400">Esqueceu a senha? Fale com o administrador do SIPSA.</p>
         </div>
-        <div className="flex flex-col items-center">
-          <button
-            className="bg-[#2563EB] hover:bg-blue-700 text-white font-bold py-4 px-4 rounded-lg focus:outline-none focus:shadow-outline w-full"
-            type="submit"
-          >
-            Acessar
-          </button>
-          <a href="#" className="inline-block align-baseline font-bold text-sm text-gray-500 hover:text-blue-800 mt-4">
-            Crie sua conta SISPA
-          </a>
-        </div>
+        {error && (
+          <p role="alert" className="text-sm text-red-500 bg-red-50 rounded-lg px-3 py-2 mb-4">
+            {error}
+          </p>
+        )}
+        <button
+          className="bg-[#2563EB] hover:bg-blue-700 disabled:opacity-60 text-white font-bold py-4 px-4 rounded-lg focus:outline-none focus:shadow-outline w-full"
+          type="submit"
+          disabled={submitting}
+        >
+          {submitting ? "Entrando…" : "Acessar"}
+        </button>
       </form>
     </div>
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import {
   MapContainer,
@@ -9,7 +9,7 @@ import {
   Popup,
   useMap,
 } from "react-leaflet";
-import type { NeighborhoodSummary } from "../lib/api";
+import { riskColor, riskLabel, RISK_COLOR, RISK_LABEL, type MapBubbleOut, type RiskSource } from "../lib/api";
 
 // ── Helper: fly to selected neighbourhood ─────────────────────────────────
 function FlyTo({ lat, lng }: { lat: number; lng: number }) {
@@ -25,34 +25,24 @@ function FlyTo({ lat, lng }: { lat: number; lng: number }) {
   return null;
 }
 
-// ── Color scale ───────────────────────────────────────────────────────────
-function bubbleColor(cases: number, max: number): string {
-  if (max === 0) return "#94a3b8";
-  const ratio = cases / max;
-  if (ratio > 0.75) return "#ef4444";
-  if (ratio > 0.45) return "#f97316";
-  if (ratio > 0.15) return "#eab308";
-  return "#22c55e";
-}
+// Cor = nível de risco do backend; tamanho = casos na semana de referência.
+const LEGEND = (["high", "moderate", "low"] as const).map((l) => ({ label: RISK_LABEL[l], color: RISK_COLOR[l] }));
 
-const LEGEND = [
-  { label: "Alto (>75%)",         color: "#ef4444" },
-  { label: "Médio-alto (45–75%)", color: "#f97316" },
-  { label: "Médio (15–45%)",      color: "#eab308" },
-  { label: "Baixo (<15%)",        color: "#22c55e" },
-];
+const fmt = (v: number | null | undefined, digits = 1) => (v == null ? "—" : v.toFixed(digits));
 
 // ── Shared marker layer (goes inside any MapContainer) ────────────────────
 function MarkerLayer({
-  summaries,
+  bubbles,
   selectedId,
   maxCases,
   selected,
+  onSelect,
 }: {
-  summaries: NeighborhoodSummary[];
+  bubbles: MapBubbleOut[];
   selectedId?: number;
   maxCases: number;
-  selected?: NeighborhoodSummary;
+  selected?: MapBubbleOut;
+  onSelect?: (id: number) => void;
 }) {
   return (
     <>
@@ -60,15 +50,15 @@ function MarkerLayer({
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         attribution="&copy; OpenStreetMap contributors"
       />
-      {selected && <FlyTo lat={selected.lat} lng={selected.lng} />}
-      {summaries.map((n) => {
-        const isSelected = n.id === selectedId;
-        const color = bubbleColor(n.totalCases, maxCases);
-        const radius = Math.max(6, Math.sqrt(n.totalCases / maxCases) * 28);
+      {selected && <FlyTo lat={selected.latitude} lng={selected.longitude} />}
+      {bubbles.map((n) => {
+        const isSelected = n.neighborhood_id === selectedId;
+        const color = riskColor(n.risk_level);
+        const radius = Math.max(6, Math.sqrt(n.total_cases_this_week / maxCases) * 28);
         return (
           <CircleMarker
-            key={n.id}
-            center={[n.lat, n.lng]}
+            key={n.neighborhood_id}
+            center={[n.latitude, n.longitude]}
             radius={isSelected ? radius + 5 : radius}
             pathOptions={{
               color: isSelected ? "#1d4ed8" : color,
@@ -76,27 +66,22 @@ function MarkerLayer({
               fillOpacity: isSelected ? 0.9 : 0.58,
               weight: isSelected ? 3 : 1.5,
             }}
+            eventHandlers={onSelect ? { click: () => onSelect(n.neighborhood_id) } : undefined}
           >
             <Popup>
               <div className="text-sm min-w-[180px]">
                 <p className="font-bold text-gray-800 mb-1">{n.name}</p>
                 <p className="text-gray-600">
-                  Casos confirmados:{" "}
+                  Risco:{" "}
                   <span className="font-semibold" style={{ color }}>
-                    {n.totalCases.toFixed(0)}
+                    {riskLabel(n.risk_level)}
                   </span>
                 </p>
-                <div className="mt-2 w-full bg-gray-200 rounded-full h-1.5">
-                  <div
-                    className="h-1.5 rounded-full"
-                    style={{
-                      width: `${(n.totalCases / maxCases) * 100}%`,
-                      background: color,
-                    }}
-                  />
-                </div>
+                <p className="text-gray-600">Casos na semana: {n.total_cases_this_week}</p>
+                <p className="text-gray-600">Previsão próx. semana: {fmt(n.predicted_next_week)}</p>
+                <p className="text-gray-600">Pico previsto: {fmt(n.predicted_peak)}</p>
                 <p className="text-xs text-gray-400 mt-1">
-                  {((n.totalCases / maxCases) * 100).toFixed(0)}% do bairro mais afetado
+                  Previsão do bairro = previsão da cidade × fração habitual de casos (estimativa).
                 </p>
               </div>
             </Popup>
@@ -109,9 +94,11 @@ function MarkerLayer({
 
 // ── Props ─────────────────────────────────────────────────────────────────
 interface DashboardMapProps {
-  summaries?: NeighborhoodSummary[];
+  bubbles?: MapBubbleOut[];
   selectedId?: number;
   loading?: boolean;
+  riskSource?: RiskSource;
+  onSelect?: (id: number) => void;
 }
 
 const NATAL_CENTER: [number, number] = [-5.805, -35.225];
@@ -119,14 +106,15 @@ const HEADER_HEIGHT = 56; // px — modal header height
 
 // ── Main component ────────────────────────────────────────────────────────
 export default function DashboardMap({
-  summaries = [],
+  bubbles = [],
   selectedId,
   loading = false,
+  riskSource,
+  onSelect,
 }: DashboardMapProps) {
   const [expanded, setExpanded] = useState(false);
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => { setMounted(true); }, []);
+  // true só no navegador (o portal precisa de document.body)
+  const mounted = useSyncExternalStore(() => () => {}, () => true, () => false);
 
   // Escape to close
   useEffect(() => {
@@ -144,8 +132,9 @@ export default function DashboardMap({
     return () => { document.body.style.overflow = ""; };
   }, [expanded]);
 
-  const maxCases = Math.max(...summaries.map((s) => s.totalCases), 1);
-  const selected = summaries.find((s) => s.id === selectedId);
+  const maxCases = Math.max(...bubbles.map((b) => b.total_cases_this_week), 1);
+  const selected = bubbles.find((b) => b.neighborhood_id === selectedId);
+  const legendTitle = riskSource === "forecast" ? "Risco (pela previsão)" : "Risco (casos observados)";
 
   // ── inline (card) ─────────────────────────────────────────────────────
   //
@@ -201,20 +190,21 @@ export default function DashboardMap({
         zoomControl={true}
       >
         <MarkerLayer
-          summaries={summaries}
+          bubbles={bubbles}
           selectedId={selectedId}
           maxCases={maxCases}
           selected={selected}
+          onSelect={onSelect}
         />
       </MapContainer>
 
       {/* Legend — outside MapContainer, always on top */}
-      {summaries.length > 0 && (
+      {bubbles.length > 0 && (
         <div
           className="absolute bottom-3 left-3 bg-white/90 backdrop-blur-sm rounded-xl px-3 py-2 shadow text-xs space-y-1 pointer-events-none"
           style={{ zIndex: 9000 }}
         >
-          <p className="font-semibold text-gray-600 mb-1">Casos confirmados</p>
+          <p className="font-semibold text-gray-600 mb-1">{legendTitle}</p>
           {LEGEND.map((l) => (
             <div key={l.label} className="flex items-center gap-2">
               <span className="inline-block w-3 h-3 rounded-full flex-shrink-0" style={{ background: l.color }} />
@@ -225,7 +215,7 @@ export default function DashboardMap({
       )}
 
       {/* No-data */}
-      {!loading && summaries.length === 0 && (
+      {!loading && bubbles.length === 0 && (
         <div
           className="absolute inset-0 flex items-center justify-center bg-white/70 rounded-2xl"
           style={{ zIndex: 9000 }}
@@ -270,11 +260,11 @@ export default function DashboardMap({
               >
                 <div>
                   <h2 className="font-semibold text-gray-800 text-base">
-                    Mapa de Casos — Natal, RN
+                    Mapa de Risco — Natal, RN
                   </h2>
-                  {summaries.length > 0 && (
+                  {bubbles.length > 0 && (
                     <p className="text-xs text-gray-400 mt-0.5">
-                      {summaries.length} bairros · clique em uma bolha para detalhes
+                      {bubbles.length} bairros · tamanho = casos na semana · clique em uma bolha para detalhes
                     </p>
                   )}
                 </div>
@@ -305,27 +295,28 @@ export default function DashboardMap({
               {/* ── Map (Row 2) — fills remaining height ── */}
               <div className="flex-1 relative" style={{ minHeight: 0 }}>
                 <MapContainer
-                  center={selected ? [selected.lat, selected.lng] : NATAL_CENTER}
+                  center={selected ? [selected.latitude, selected.longitude] : NATAL_CENTER}
                   zoom={selected ? 14 : 12}
                   style={{ height: "100%", width: "100%" }}
                   scrollWheelZoom={true}
                   zoomControl={true}
                 >
                   <MarkerLayer
-                    summaries={summaries}
+                    bubbles={bubbles}
                     selectedId={selectedId}
                     maxCases={maxCases}
                     selected={selected}
+                    onSelect={onSelect}
                   />
                 </MapContainer>
 
                 {/* Legend inside the map area */}
-                {summaries.length > 0 && (
+                {bubbles.length > 0 && (
                   <div
                     className="absolute bottom-4 left-4 bg-white/95 backdrop-blur-sm rounded-xl px-4 py-3 shadow-lg text-xs space-y-1.5 pointer-events-none"
                     style={{ zIndex: 9000 }}
                   >
-                    <p className="font-semibold text-gray-700 mb-1.5">Casos confirmados</p>
+                    <p className="font-semibold text-gray-700 mb-1.5">{legendTitle}</p>
                     {LEGEND.map((l) => (
                       <div key={l.label} className="flex items-center gap-2">
                         <span
