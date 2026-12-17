@@ -5,9 +5,11 @@ import {
   api,
   getToken,
   logout,
+  Area,
   AreaCasesOut,
   AreaOvitrapOut,
   DashboardOut,
+  DistrictOut,
   ForecastOut,
   ForecastParams,
   HistoryParams,
@@ -74,16 +76,36 @@ export function useCidadeCasos(p: HistoryParams = {}, enabled = true): ApiState<
   return useApi((s) => api.cidadeCasos(p, s), enabled ? k("cidade-casos", p) : null);
 }
 
+export function useDistritos(enabled = true): ApiState<DistrictOut[]> {
+  return useApi((s) => api.distritos(s), enabled ? k("distritos") : null);
+}
+
+// Histórico e previsão de uma área (cidade, distrito ou bairro). `area = null` não busca nada.
+
+export function useAreaCasos(area: Area | null, p: HistoryParams = {}): ApiState<AreaCasesOut> {
+  return useApi((s) => api.casos(area!, p, s), area === null ? null : k("casos", area, p));
+}
+
+export function useAreaOvitrampas(area: Area | null, p: HistoryParams = {}): ApiState<AreaOvitrapOut> {
+  return useApi((s) => api.ovitrampas(area!, p, s), area === null ? null : k("ovitrampas", area, p));
+}
+
+export function useAreaPrevisao(area: Area | null, p: ForecastParams = {}): ApiState<ForecastOut> {
+  return useApi((s) => api.previsao(area!, p, s), area === null ? null : k("previsao", area, p));
+}
+
+const bairro = (id: number | null): Area | null => (id === null ? null : { scope: "bairro", id });
+
 export function useCasos(id: number | null, p: HistoryParams = {}): ApiState<AreaCasesOut> {
-  return useApi((s) => api.bairroCasos(id!, p, s), id === null ? null : k("casos", id, p));
+  return useAreaCasos(bairro(id), p);
 }
 
 export function useOvitrampas(id: number | null, p: HistoryParams = {}): ApiState<AreaOvitrapOut> {
-  return useApi((s) => api.bairroOvitrampas(id!, p, s), id === null ? null : k("ovitrampas", id, p));
+  return useAreaOvitrampas(bairro(id), p);
 }
 
 export function usePrevisao(id: number | null, p: ForecastParams = {}): ApiState<ForecastOut> {
-  return useApi((s) => api.bairroPrevisao(id!, p, s), id === null ? null : k("previsao", id, p));
+  return useAreaPrevisao(bairro(id), p);
 }
 
 export function useDashboard(p: Omit<ForecastParams, "nWeeks"> = {}, enabled = true): ApiState<DashboardOut> {

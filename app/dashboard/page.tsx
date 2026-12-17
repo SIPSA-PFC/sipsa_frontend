@@ -5,8 +5,6 @@ import {
   Area,
   AreaChart,
   CartesianGrid,
-  ComposedChart,
-  Legend,
   Line,
   LineChart,
   ResponsiveContainer,
@@ -29,16 +27,15 @@ import {
   MAX_HORIZON,
   riskColor,
   riskLabel,
+  shortWeek,
   weekLabel,
   type InputType,
   type Lag,
 } from "../lib/api";
+import ForecastChart from "../components/ForecastChart";
 import { ErrorBadge, Field, ForecastNotice, RiskBadge, selectClass, Spinner, TopNav } from "../components/ui";
 
 const DashboardMap = dynamic(() => import("../components/dashboard-map"), { ssr: false });
-
-const shortWeek = (w: { epi_year: number; epi_week: number }) =>
-  `S${String(w.epi_week).padStart(2, "0")}/${String(w.epi_year).slice(2)}`;
 
 const lagText = (lag: Lag) =>
   lag === 1 ? "1 (semana anterior)" : `${lag} (semanas ${lag}–${lag - 2} antes)`;
@@ -113,26 +110,6 @@ const Page = () => {
   );
   const lastOvi = ovitrampas.data?.series[ovitrampas.data.series.length - 1];
 
-  // Últimas 8 semanas observadas + semanas previstas, no mesmo eixo.
-  const forecastChart = useMemo(() => {
-    const observed = last52.slice(-8).map((p) => ({ label: shortWeek(p), observado: p.cases }));
-    const predicted = (previsao.data?.series ?? []).map((p) => ({
-      label: shortWeek(p),
-      previsto: +p.predicted_cases.toFixed(1),
-      dispersao:
-        p.lower_bound != null && p.upper_bound != null
-          ? [+p.lower_bound.toFixed(1), +p.upper_bound.toFixed(1)]
-          : undefined,
-      observado: p.actual_cases ?? undefined,
-    }));
-    if (observed.length && predicted.length) {
-      // liga a linha prevista ao último ponto observado
-      const lastObs = observed[observed.length - 1];
-      Object.assign(lastObs, { previsto: lastObs.observado });
-    }
-    return [...observed, ...predicted];
-  }, [last52, previsao.data]);
-
   const nextWeek = previsao.data?.series[0];
   const thresholds = previsao.data?.risk_thresholds;
 
@@ -144,7 +121,7 @@ const Page = () => {
 
       {/* FILTROS */}
       <div className="w-full bg-white px-10 py-4 flex flex-wrap items-end gap-4 border-t border-gray-100">
-        <Field label="Bairro">
+        <Field label="Bairro" htmlFor="neighborhood-select">
           <select
             id="neighborhood-select"
             value={neighborhoodId ?? ""}
@@ -161,7 +138,7 @@ const Page = () => {
           </select>
         </Field>
 
-        <Field label="Semana de referência">
+        <Field label="Semana de referência" htmlFor="as-of-select">
           <select id="as-of-select" value={asOf} onChange={(e) => setAsOf(e.target.value)} className={selectClass}>
             <option value="">Mais recente{dashboard.data && !asOf ? ` (${weekLabel(dashboard.data.as_of)})` : ""}</option>
             {weeksByYear.map(([year, labels]) => (
@@ -176,7 +153,7 @@ const Page = () => {
           </select>
         </Field>
 
-        <Field label="Preditor">
+        <Field label="Preditor" htmlFor="input-type-select">
           <select
             id="input-type-select"
             value={inputType}
@@ -191,7 +168,7 @@ const Page = () => {
           </select>
         </Field>
 
-        <Field label="Janela de entrada (lag)">
+        <Field label="Janela de entrada (lag)" htmlFor="lag-select">
           <select
             id="lag-select"
             value={lag}
@@ -206,7 +183,7 @@ const Page = () => {
           </select>
         </Field>
 
-        <Field label="Semanas à frente">
+        <Field label="Semanas à frente" htmlFor="n-weeks-select">
           <select
             id="n-weeks-select"
             value={nWeeks}
@@ -433,41 +410,7 @@ const Page = () => {
             ) : previsao.error ? (
               <ErrorBadge msg={previsao.error} />
             ) : (
-              <>
-                <div className="w-full h-[220px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={forecastChart}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                      <XAxis dataKey="label" tick={{ fontSize: 10 }} />
-                      <YAxis tick={{ fontSize: 10 }} />
-                      <Tooltip />
-                      <Legend />
-                      <Area
-                        type="monotone"
-                        dataKey="dispersao"
-                        stroke="none"
-                        fill="#A855F7"
-                        fillOpacity={0.15}
-                        name="Dispersão entre repetições (±1 DP)"
-                      />
-                      <Line type="monotone" dataKey="observado" stroke="#4A6DFF" strokeWidth={2} dot={{ r: 3 }} name="Observado" />
-                      <Line
-                        type="monotone"
-                        dataKey="previsto"
-                        stroke="#A855F7"
-                        strokeWidth={2.5}
-                        strokeDasharray="6 3"
-                        dot={{ r: 4, fill: "#A855F7" }}
-                        name="Previsto"
-                      />
-                    </ComposedChart>
-                  </ResponsiveContainer>
-                </div>
-                <p className="text-xs text-gray-400">
-                  A faixa mostra o quanto as repetições do modelo discordam; não é um intervalo de confiança. A previsão
-                  do bairro é a da cidade multiplicada pela fração habitual de casos do bairro.
-                </p>
-              </>
+              previsao.data && <ForecastChart forecast={previsao.data} history={last52} />
             )}
           </div>
         </div>

@@ -148,8 +148,26 @@ export interface ModelMetricsOut {
   risk_level: string;
 }
 
+export interface TimeSeriesPointOut {
+  week_start: string;
+  actual: number;
+  predicted_mean: number;
+  lower_bound: number;
+  upper_bound: number;
+}
+
+export interface BestModelSeriesOut {
+  model_index: number;
+  input_type: string;
+  lag_label: string;
+  mean_r: number;
+  mean_rmse: number;
+  series: TimeSeriesPointOut[];
+}
+
 export interface ResultadosOut {
   metrics: ModelMetricsOut[];
+  best_models: BestModelSeriesOut[];
   best_r: number;
   best_rmse: number;
   test_period_start: string;
@@ -157,9 +175,24 @@ export interface ResultadosOut {
   n_reps: number;
 }
 
+export interface DistrictOut {
+  id: number;
+  name: string;
+  neighborhood_ids: number[];
+  population: number | null;
+}
+
 export interface UserOut {
   username: string;
   role: string;
+}
+
+/** Área consultada: a cidade inteira, um distrito sanitário ou um bairro. */
+export type Area = { scope: "cidade" } | { scope: "distrito"; id: number } | { scope: "bairro"; id: number };
+
+function areaPath(a: Area): string {
+  if (a.scope === "cidade") return "/cidade";
+  return a.scope === "distrito" ? `/distritos/${a.id}` : `/bairros/${a.id}`;
 }
 
 // ── Sessão ──────────────────────────────────────────────────────────────────
@@ -237,6 +270,11 @@ export function weekLabel(w: { epi_year: number; epi_week: number }): string {
   return `${w.epi_year}-${String(w.epi_week).padStart(2, "0")}`;
 }
 
+/** Rótulo curto para eixos: S07/19. */
+export function shortWeek(w: { epi_year: number; epi_week: number }): string {
+  return `S${String(w.epi_week).padStart(2, "0")}/${String(w.epi_year).slice(2)}`;
+}
+
 export interface HistoryParams {
   yearFrom?: number;
   yearTo?: number;
@@ -258,18 +296,20 @@ export const api = {
 
   bairros: (signal?: AbortSignal) => apiFetch<NeighborhoodOut[]>("/bairros", {}, signal),
 
+  distritos: (signal?: AbortSignal) => apiFetch<DistrictOut[]>("/distritos", {}, signal),
+
   cidadeCasos: (p: HistoryParams = {}, signal?: AbortSignal) =>
     apiFetch<AreaCasesOut>("/cidade/casos", historyQuery(p), signal),
 
-  bairroCasos: (id: number, p: HistoryParams = {}, signal?: AbortSignal) =>
-    apiFetch<AreaCasesOut>(`/bairros/${id}/casos`, historyQuery(p), signal),
+  casos: (a: Area, p: HistoryParams = {}, signal?: AbortSignal) =>
+    apiFetch<AreaCasesOut>(`${areaPath(a)}/casos`, historyQuery(p), signal),
 
-  bairroOvitrampas: (id: number, p: HistoryParams = {}, signal?: AbortSignal) =>
-    apiFetch<AreaOvitrapOut>(`/bairros/${id}/ovitrampas`, historyQuery(p), signal),
+  ovitrampas: (a: Area, p: HistoryParams = {}, signal?: AbortSignal) =>
+    apiFetch<AreaOvitrapOut>(`${areaPath(a)}/ovitrampas`, historyQuery(p), signal),
 
-  bairroPrevisao: (id: number, p: ForecastParams = {}, signal?: AbortSignal) =>
+  previsao: (a: Area, p: ForecastParams = {}, signal?: AbortSignal) =>
     apiFetch<ForecastOut>(
-      `/bairros/${id}/previsao`,
+      `${areaPath(a)}/previsao`,
       { input_type: p.inputType, lag: p.lag, n_weeks: p.nWeeks, as_of: p.asOf },
       signal
     ),

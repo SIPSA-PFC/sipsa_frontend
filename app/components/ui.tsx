@@ -91,10 +91,12 @@ export function TopNav({ active }: { active: Page }) {
 export const selectClass =
   "bg-[#F3F6FF] rounded-lg px-3 py-2 text-sm text-gray-700 border-none outline-none cursor-pointer";
 
-export function Field({ label, children }: { label: string; children: React.ReactNode }) {
+export function Field({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-1">
-      <label className="text-xs text-gray-400 font-medium">{label}</label>
+      <label htmlFor={htmlFor} className="text-xs text-gray-400 font-medium">
+        {label}
+      </label>
       {children}
     </div>
   );
