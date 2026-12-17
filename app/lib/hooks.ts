@@ -94,20 +94,6 @@ export function useAreaPrevisao(area: Area | null, p: ForecastParams = {}): ApiS
   return useApi((s) => api.previsao(area!, p, s), area === null ? null : k("previsao", area, p));
 }
 
-const bairro = (id: number | null): Area | null => (id === null ? null : { scope: "bairro", id });
-
-export function useCasos(id: number | null, p: HistoryParams = {}): ApiState<AreaCasesOut> {
-  return useAreaCasos(bairro(id), p);
-}
-
-export function useOvitrampas(id: number | null, p: HistoryParams = {}): ApiState<AreaOvitrapOut> {
-  return useAreaOvitrampas(bairro(id), p);
-}
-
-export function usePrevisao(id: number | null, p: ForecastParams = {}): ApiState<ForecastOut> {
-  return useAreaPrevisao(bairro(id), p);
-}
-
 export function useDashboard(p: Omit<ForecastParams, "nWeeks"> = {}, enabled = true): ApiState<DashboardOut> {
   return useApi((s) => api.dashboard(p, s), enabled ? k("dashboard", p) : null);
 }

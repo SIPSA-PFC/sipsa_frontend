@@ -8,6 +8,7 @@ import {
   Legend,
   Line,
   LineChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -97,6 +98,7 @@ const Page = () => {
   const [chosenDistrict, setDistrictId] = useState<number | null>(null);
   const [chosenNeighborhood, setNeighborhoodId] = useState<number | null>(null);
   const [chosenYear, setSelectedYear] = useState<number | null>(null);
+  const [chosenWeek, setWeek] = useState(""); // "" = fim do ano (no último ano, a semana mais recente)
 
   const bairros = useBairros(authed);
   const distritos = useDistritos(authed);
@@ -137,11 +139,20 @@ const Page = () => {
     yearTo: selectedYear ?? undefined,
   });
 
-  // Previsão e risco "como no fim do ano": última semana do ano selecionado.
-  // No último ano, a semana completa mais recente (padrão do backend).
+  // Semana de referência (replay): previsão e risco como o sistema os teria mostrado naquela semana.
+  // Sem escolha: última semana do ano; no último ano, a semana completa mais recente (padrão do backend).
   const isLastYear = selectedYear === lastYear;
   const yearEnd = yearSeries[yearSeries.length - 1];
-  const asOf = isLastYear || !yearEnd ? undefined : weekLabel(yearEnd);
+  const yearWeeks = useMemo(
+    () =>
+      (cidade.data?.series ?? [])
+        .filter((p) => p.epi_year === selectedYear)
+        .map((p) => weekLabel(p))
+        .reverse(),
+    [cidade.data, selectedYear]
+  );
+  const weekInYear = yearWeeks.includes(chosenWeek) ? chosenWeek : ""; // trocar o ano volta ao padrão
+  const asOf = weekInYear || (isLastYear || !yearEnd ? undefined : weekLabel(yearEnd));
   const ready = selectedYear !== null && (isLastYear || yearEnd !== undefined);
   const previsao = useAreaPrevisao(ready ? area : null, { ...FORECAST, asOf });
   const dashboard = useDashboard({ inputType: FORECAST.inputType, lag: FORECAST.lag, asOf }, authed && ready);
@@ -220,6 +231,10 @@ const Page = () => {
     setNeighborhoodId(id);
   };
 
+  // Semana de referência marcada no gráfico de barras (mesmo rótulo do eixo).
+  const refBar =
+    previsao.data && previsao.data.as_of.epi_year === selectedYear ? sWeek(previsao.data.as_of.epi_week) : null;
+
   if (!authed) return null;
 
   const loadingYear = casos.loading && !casos.data;
@@ -237,7 +252,8 @@ const Page = () => {
           SIPSA — Relatório de dengue: {areaName}, {selectedYear}
         </h1>
         <p className="text-sm text-gray-500">
-          {SCOPE_LABEL[scope]} · emitido em {new Date().toLocaleDateString("pt-BR")}
+          {SCOPE_LABEL[scope]}
+          {previsao.data ? ` · semana de referência ${weekLabel(previsao.data.as_of)}` : ""} · emitido em {new Date().toLocaleDateString("pt-BR")}
         </p>
       </div>
 
@@ -300,6 +316,23 @@ const Page = () => {
             {years.map((y) => (
               <option key={y} value={y}>
                 {y}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Semana de referência" htmlFor="relatorio-week-select">
+          <select
+            id="relatorio-week-select"
+            value={weekInYear}
+            onChange={(e) => setWeek(e.target.value)}
+            className={selectClass}
+          >
+            <option value="">
+              {isLastYear ? "Mais recente" : `Fim do ano${yearEnd ? ` (${weekLabel(yearEnd)})` : ""}`}
+            </option>
+            {yearWeeks.map((w) => (
+              <option key={w} value={w}>
+                {w}
               </option>
             ))}
           </select>
@@ -387,11 +420,19 @@ const Page = () => {
             ) : (
               <div className="h-[220px]">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={casosSeries}>
+                  <BarChart data={casosSeries} margin={{ top: 18, right: 8, left: 0, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
                     <XAxis dataKey="semana" tick={{ fontSize: 10 }} interval={3} />
                     <YAxis tick={{ fontSize: 10 }} allowDecimals={false} />
                     <Tooltip />
+                    {refBar && (
+                      <ReferenceLine
+                        x={refBar}
+                        stroke="#1E3A8A"
+                        strokeDasharray="4 3"
+                        label={{ value: "referência", position: "top", fontSize: 10, fill: "#1E3A8A" }}
+                      />
+                    )}
                     <Bar dataKey="casos" radius={[4, 4, 0, 0]} name="Casos">
                       {casosSeries.map((p) => (
                         <Cell key={p.semana} fill={RISK_COLOR[p.nivel]} />
@@ -415,10 +456,10 @@ const Page = () => {
                 </p>
               )}
             </div>
-            {!isLastYear && (
+            {asOf && (
               <p className="text-xs text-gray-500">
-                Reconstrução: o que o sistema teria previsto no fim de {selectedYear}, só com os dados disponíveis
-                naquela semana.
+                Replay: o que o sistema teria previsto em {asOf}, só com os dados disponíveis naquela semana, ao lado
+                do que aconteceu depois.
               </p>
             )}
             <ForecastNotice riskSource={previsao.data?.risk_source} inSample={previsao.data?.in_sample} />

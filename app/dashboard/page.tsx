@@ -13,12 +13,13 @@ import {
   YAxis,
 } from "recharts";
 import {
+  useAreaCasos,
+  useAreaOvitrampas,
+  useAreaPrevisao,
   useBairros,
-  useCasos,
   useCidadeCasos,
   useDashboard,
-  useOvitrampas,
-  usePrevisao,
+  useDistritos,
   useRequireAuth,
 } from "../lib/hooks";
 import {
@@ -29,6 +30,7 @@ import {
   riskLabel,
   shortWeek,
   weekLabel,
+  type Area as AreaRef,
   type InputType,
   type Lag,
 } from "../lib/api";
@@ -37,6 +39,9 @@ import { ErrorBadge, Field, ForecastNotice, RiskBadge, selectClass, Spinner, Top
 
 const DashboardMap = dynamic(() => import("../components/dashboard-map"), { ssr: false });
 
+type Scope = AreaRef["scope"];
+const SCOPE_LABEL: Record<Scope, string> = { cidade: "Cidade", distrito: "Distrito sanitário", bairro: "Bairro" };
+
 const lagText = (lag: Lag) =>
   lag === 1 ? "1 (semana anterior)" : `${lag} (semanas ${lag}–${lag - 2} antes)`;
 
@@ -44,6 +49,8 @@ const Page = () => {
   const authed = useRequireAuth();
 
   // ── Filtros ───────────────────────────────────────────────────────────────
+  const [scope, setScope] = useState<Scope>("bairro");
+  const [chosenDistrict, setDistrictId] = useState<number | null>(null);
   const [chosenNeighborhood, setNeighborhoodId] = useState<number | null>(null);
   const [asOf, setAsOf] = useState<string>(""); // "" = semana completa mais recente
   const [inputType, setInputType] = useState<InputType>("edi");
@@ -55,6 +62,7 @@ const Page = () => {
 
   // ── Dados ─────────────────────────────────────────────────────────────────
   const bairros = useBairros(authed);
+  const distritos = useDistritos(authed);
   const cidade = useCidadeCasos({}, authed); // todas as semanas, para o seletor de semana
   const asOfParam = asOf || undefined;
   const dashboard = useDashboard({ inputType, lag, asOf: asOfParam }, authed);
@@ -63,7 +71,24 @@ const Page = () => {
     () => [...(bairros.data ?? [])].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")),
     [bairros.data]
   );
+  const sortedDistritos = useMemo(
+    () => [...(distritos.data ?? [])].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")),
+    [distritos.data]
+  );
   const neighborhoodId = chosenNeighborhood ?? sortedBairros[0]?.id ?? null;
+  const districtId = chosenDistrict ?? sortedDistritos[0]?.id ?? null;
+
+  const area = useMemo<AreaRef | null>(() => {
+    if (scope === "cidade") return { scope };
+    if (scope === "distrito") return districtId === null ? null : { scope, id: districtId };
+    return neighborhoodId === null ? null : { scope, id: neighborhoodId };
+  }, [scope, districtId, neighborhoodId]);
+
+  /** Mapa e lista de alertas: abre o bairro clicado. */
+  const selectNeighborhood = (id: number) => {
+    setScope("bairro");
+    setNeighborhoodId(id);
+  };
 
   // O histórico termina na semana de referência: sem as_of, na que o dashboard usou
   // (ou, se o dashboard falhar, por exemplo sem modelo treinado, na última semana com dados).
@@ -76,11 +101,18 @@ const Page = () => {
         ? weekLabel(latestWeek)
         : undefined);
   const histParams = { asOf: refWeek };
-  const casos = useCasos(refWeek ? neighborhoodId : null, histParams);
-  const ovitrampas = useOvitrampas(refWeek ? neighborhoodId : null, histParams);
-  const previsao = usePrevisao(neighborhoodId, { inputType, lag, nWeeks, asOf: asOfParam });
+  const casos = useAreaCasos(refWeek ? area : null, histParams);
+  const ovitrampas = useAreaOvitrampas(refWeek ? area : null, histParams);
+  const previsao = useAreaPrevisao(area, { inputType, lag, nWeeks, asOf: asOfParam });
 
-  const neighborhood = sortedBairros.find((n) => n.id === neighborhoodId);
+  const areaName =
+    (scope === "cidade"
+      ? casos.data?.scope === "city"
+        ? casos.data.area_name
+        : "Natal"
+      : scope === "distrito"
+        ? sortedDistritos.find((d) => d.id === districtId)?.name
+        : sortedBairros.find((n) => n.id === neighborhoodId)?.name) ?? "…";
 
   // Semanas disponíveis para replay, mais recentes primeiro, agrupadas por ano.
   const weeksByYear = useMemo(() => {
@@ -121,22 +153,57 @@ const Page = () => {
 
       {/* FILTROS */}
       <div className="w-full bg-white px-10 py-4 flex flex-wrap items-end gap-4 border-t border-gray-100">
-        <Field label="Bairro" htmlFor="neighborhood-select">
+        <Field label="Abrangência" htmlFor="scope-select">
           <select
-            id="neighborhood-select"
-            value={neighborhoodId ?? ""}
-            onChange={(e) => setNeighborhoodId(Number(e.target.value))}
+            id="scope-select"
+            value={scope}
+            onChange={(e) => setScope(e.target.value as Scope)}
             className={selectClass}
-            disabled={!sortedBairros.length}
           >
-            {sortedBairros.map((n) => (
-              <option key={n.id} value={n.id}>
-                {n.name}
-                {n.district_name ? ` (${n.district_name})` : ""}
+            {(Object.keys(SCOPE_LABEL) as Scope[]).map((s) => (
+              <option key={s} value={s}>
+                {SCOPE_LABEL[s]}
               </option>
             ))}
           </select>
         </Field>
+
+        {scope === "distrito" && (
+          <Field label="Distrito" htmlFor="district-select">
+            <select
+              id="district-select"
+              value={districtId ?? ""}
+              onChange={(e) => setDistrictId(Number(e.target.value))}
+              className={selectClass}
+              disabled={!sortedDistritos.length}
+            >
+              {sortedDistritos.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+
+        {scope === "bairro" && (
+          <Field label="Bairro" htmlFor="neighborhood-select">
+            <select
+              id="neighborhood-select"
+              value={neighborhoodId ?? ""}
+              onChange={(e) => setNeighborhoodId(Number(e.target.value))}
+              className={selectClass}
+              disabled={!sortedBairros.length}
+            >
+              {sortedBairros.map((n) => (
+                <option key={n.id} value={n.id}>
+                  {n.name}
+                  {n.district_name ? ` (${n.district_name})` : ""}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
 
         <Field label="Semana de referência" htmlFor="as-of-select">
           <select id="as-of-select" value={asOf} onChange={(e) => setAsOf(e.target.value)} className={selectClass}>
@@ -201,23 +268,23 @@ const Page = () => {
         <div className="ml-auto flex items-center gap-3">
           {previsao.data && <RiskBadge level={previsao.data.risk_level} source={previsao.data.risk_source} />}
           <span className="text-xs text-gray-400">
-            {neighborhood?.name ?? "—"} · {refWeek ?? "…"}
+            {areaName} · {refWeek ?? "…"}
           </span>
         </div>
       </div>
 
-      {(bairros.error || cidade.error) && (
+      {(bairros.error || distritos.error || cidade.error) && (
         <div className="bg-white px-10 pb-3">
-          <ErrorBadge msg={(bairros.error ?? cidade.error)!} />
+          <ErrorBadge msg={(bairros.error ?? distritos.error ?? cidade.error)!} />
         </div>
       )}
 
       {/* CONTEÚDO */}
-      <div className="w-full rounded-b-3xl p-6 grid grid-cols-3 gap-6 mt-[-2px] bg-[#EAF1FF]">
+      <div className="w-full rounded-b-3xl p-4 md:p-6 grid grid-cols-1 lg:grid-cols-3 gap-6 mt-[-2px] bg-[#EAF1FF]">
         {/* COLUNA ESQUERDA */}
-        <div className="col-span-1 flex flex-col gap-6">
+        <div className="lg:col-span-1 flex flex-col gap-6">
           <div className="bg-[#F6FAFF] rounded-2xl p-5 shadow">
-            <h2 className="font-semibold text-gray-700 mb-4">Resumo — {neighborhood?.name ?? "…"}</h2>
+            <h2 className="font-semibold text-gray-700 mb-4">Resumo — {areaName}</h2>
             <div className="grid grid-cols-1 gap-3">
               <div className="bg-white rounded-xl p-4 shadow-sm">
                 <p className="text-sm text-gray-500">Casos na semana de referência</p>
@@ -235,8 +302,8 @@ const Page = () => {
                   {previsao.loading ? "…" : nextWeek ? nextWeek.predicted_cases.toFixed(1) : "N/D"}
                 </h3>
                 <p className="text-xs text-gray-400">
-                  casos previstos (LSTM{previsao.data?.risk_source === "observed" ? ", experimental" : ""}) ·
-                  estimativa por fração da cidade
+                  casos previstos (LSTM{previsao.data?.risk_source === "observed" ? ", experimental" : ""})
+                  {previsao.data?.method === "split" ? " · estimativa por fração da cidade" : " · saída direta do modelo"}
                 </p>
               </div>
 
@@ -325,7 +392,7 @@ const Page = () => {
                   <li key={a.neighborhood_id}>
                     <button
                       type="button"
-                      onClick={() => setNeighborhoodId(a.neighborhood_id)}
+                      onClick={() => selectNeighborhood(a.neighborhood_id)}
                       className="w-full text-left bg-white rounded-lg px-3 py-2 shadow-sm flex items-center justify-between hover:bg-blue-50"
                     >
                       <span className="text-sm text-gray-700">{a.name}</span>
@@ -349,21 +416,21 @@ const Page = () => {
         </div>
 
         {/* COLUNA CENTRAL */}
-        <div className="col-span-2 flex flex-col gap-6">
+        <div className="lg:col-span-2 flex flex-col gap-6">
           <div className="bg-[#F0F4FF] rounded-2xl h-[320px] shadow p-3">
             <DashboardMap
               bubbles={dashboard.data?.map}
-              selectedId={neighborhoodId ?? undefined}
+              selectedId={scope === "bairro" ? (neighborhoodId ?? undefined) : undefined}
               loading={dashboard.loading}
               riskSource={dashboard.data?.risk_source}
-              onSelect={setNeighborhoodId}
+              onSelect={selectNeighborhood}
             />
           </div>
 
           {/* CASOS */}
           <div className="bg-[#F8FAFF] rounded-2xl p-6 shadow">
             <div className="flex items-center justify-between mb-1">
-              <h2 className="text-gray-700 font-semibold">Casos notificados — {neighborhood?.name ?? "…"}</h2>
+              <h2 className="text-gray-700 font-semibold">Casos notificados — {areaName}</h2>
               <span className="text-xs text-gray-400">últimas 52 semanas epidemiológicas até {refWeek ?? "…"}</span>
             </div>
             {casos.loading ? (
