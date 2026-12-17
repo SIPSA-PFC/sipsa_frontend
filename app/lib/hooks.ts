@@ -1,121 +1,125 @@
 "use client";
-import { useState, useEffect, useCallback } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
 import {
-  getCasos,
-  getOvitrampas,
-  getPredicao,
-  DengueCaseSeriesOut,
-  OvitrapSeriesOut,
-  PredictionOut,
+  api,
+  getToken,
+  logout,
+  Area,
+  AreaCasesOut,
+  AreaOvitrapOut,
+  DashboardOut,
+  DistrictOut,
+  ForecastOut,
+  ForecastParams,
+  HistoryParams,
+  NeighborhoodOut,
+  ResultadosOut,
 } from "./api";
 
-// ── useCasos ────────────────────────────────────────────────────────────────
-export function useCasos(
-  neighborhoodId: number,
-  yearFrom?: number,
-  yearTo?: number
-) {
-  const [data, setData] = useState<DengueCaseSeriesOut | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const fetch = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await getCasos(neighborhoodId, yearFrom, yearTo);
-      setData(result);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [neighborhoodId, yearFrom, yearTo]);
-
-  useEffect(() => { fetch(); }, [fetch]);
-
-  return { data, loading, error, refetch: fetch };
+export interface ApiState<T> {
+  data: T | null;
+  loading: boolean;
+  error: string | null;
+  refetch: () => void;
 }
 
-// ── useOvitrampas ────────────────────────────────────────────────────────────
-export function useOvitrampas(
-  neighborhoodId: number,
-  yearFrom?: number,
-  yearTo?: number
-) {
-  const [data, setData] = useState<OvitrapSeriesOut | null>(null);
-  const [loading, setLoading] = useState(true);
+/**
+ * Busca `fetcher` sempre que `key` muda. A requisição anterior é cancelada,
+ * então uma resposta atrasada nunca sobrescreve a do filtro atual.
+ * `key = null` não busca nada (ex.: parâmetros ainda indisponíveis).
+ */
+function useApi<T>(fetcher: (signal: AbortSignal) => Promise<T>, key: string | null): ApiState<T> {
+  const [data, setData] = useState<T | null>(null);
+  const [loading, setLoading] = useState(key !== null);
   const [error, setError] = useState<string | null>(null);
+  const [nonce, setNonce] = useState(0);
 
-  const fetch = useCallback(async () => {
+  useEffect(() => {
+    if (key === null) {
+      setLoading(false);
+      return;
+    }
+    const controller = new AbortController();
     setLoading(true);
     setError(null);
-    try {
-      const result = await getOvitrampas(neighborhoodId, yearFrom, yearTo);
-      setData(result);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [neighborhoodId, yearFrom, yearTo]);
+    fetcher(controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setData(result);
+      })
+      .catch((e: Error) => {
+        if (controller.signal.aborted) return;
+        setData(null);
+        setError(e.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+    // `key` resume os parâmetros de `fetcher`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, nonce]);
 
-  useEffect(() => { fetch(); }, [fetch]);
-
-  return { data, loading, error, refetch: fetch };
+  const refetch = useCallback(() => setNonce((n) => n + 1), []);
+  return { data, loading, error, refetch };
 }
 
-// ── usePredicao ────────────────────────────────────────────────────────────
-export function usePredicao(
-  neighborhoodId: number,
-  inputType: "dengue" | "edi" = "dengue",
-  lag: 1 | 3 | 4 | 5 | 6 = 1,
-  nWeeks: number = 4
-) {
-  const [data, setData] = useState<PredictionOut | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+const k = (...parts: unknown[]) => JSON.stringify(parts);
 
-  const fetch = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await getPredicao(neighborhoodId, inputType, lag, nWeeks);
-      setData(result);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [neighborhoodId, inputType, lag, nWeeks]);
+// `enabled = false` (ex.: antes de confirmar o login) não busca nada.
 
-  useEffect(() => { fetch(); }, [fetch]);
-
-  return { data, loading, error, refetch: fetch };
+export function useBairros(enabled = true): ApiState<NeighborhoodOut[]> {
+  return useApi((s) => api.bairros(s), enabled ? k("bairros") : null);
 }
 
-// ── useAllNeighborhoodSummaries ─────────────────────────────────────────────
-import { getAllNeighborhoodSummaries, NeighborhoodSummary } from "./api";
+export function useCidadeCasos(p: HistoryParams = {}, enabled = true): ApiState<AreaCasesOut> {
+  return useApi((s) => api.cidadeCasos(p, s), enabled ? k("cidade-casos", p) : null);
+}
 
-export function useAllNeighborhoodSummaries(year: number) {
-  const [data, setData] = useState<NeighborhoodSummary[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+export function useDistritos(enabled = true): ApiState<DistrictOut[]> {
+  return useApi((s) => api.distritos(s), enabled ? k("distritos") : null);
+}
 
-  const fetch = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await getAllNeighborhoodSummaries(year);
-      setData(result);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [year]);
+// Histórico e previsão de uma área (cidade, distrito ou bairro). `area = null` não busca nada.
 
-  useEffect(() => { fetch(); }, [fetch]);
+export function useAreaCasos(area: Area | null, p: HistoryParams = {}): ApiState<AreaCasesOut> {
+  return useApi((s) => api.casos(area!, p, s), area === null ? null : k("casos", area, p));
+}
 
-  return { data, loading, error, refetch: fetch };
+export function useAreaOvitrampas(area: Area | null, p: HistoryParams = {}): ApiState<AreaOvitrapOut> {
+  return useApi((s) => api.ovitrampas(area!, p, s), area === null ? null : k("ovitrampas", area, p));
+}
+
+export function useAreaPrevisao(area: Area | null, p: ForecastParams = {}): ApiState<ForecastOut> {
+  return useApi((s) => api.previsao(area!, p, s), area === null ? null : k("previsao", area, p));
+}
+
+export function useDashboard(p: Omit<ForecastParams, "nWeeks"> = {}, enabled = true): ApiState<DashboardOut> {
+  return useApi((s) => api.dashboard(p, s), enabled ? k("dashboard", p) : null);
+}
+
+export function useResultados(enabled = true): ApiState<ResultadosOut> {
+  return useApi((s) => api.resultados(s), enabled ? k("resultados") : null);
+}
+
+const noSubscribe = () => () => {};
+
+/** Páginas internas: sem token, volta para o login. Devolve `true` quando pode renderizar. */
+export function useRequireAuth(): boolean {
+  const router = useRouter();
+  // No servidor não há sessionStorage: renderiza vazio e decide no navegador.
+  const ok = useSyncExternalStore(noSubscribe, () => getToken() !== null, () => false);
+  useEffect(() => {
+    if (getToken() === null) router.replace("/");
+  }, [router]);
+  return ok;
+}
+
+/** Botão "Sair": apaga o token e volta para o login. */
+export function useLogout(): () => void {
+  const router = useRouter();
+  return useCallback(() => {
+    logout();
+    router.push("/");
+  }, [router]);
 }

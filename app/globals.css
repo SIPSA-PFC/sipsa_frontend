@@ -14,11 +14,10 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* Interface só tem tema claro: sem isto, o modo escuro do sistema deixava o
+   texto sem cor explícita quase branco sobre os cards brancos. */
+:root {
+  color-scheme: light;
 }
 
 html,
